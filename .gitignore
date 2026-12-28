@@ -1,0 +1,6 @@
+__pycache__/
+*.exe
+*.o
+a.out
+/my.cpp
+/build/
