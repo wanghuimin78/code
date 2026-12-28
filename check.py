@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 
+from limits import large_case
 from oracles import GENERATORS
 
 ROOT = Path(__file__).resolve().parent
@@ -21,6 +22,28 @@ def cases(folder, number, args):
     rng = random.Random(f'{args.seed}:{number}')
     for i in range(args.random):
         yield f'random #{i+1} (seed={args.seed})', *GENERATORS[number](rng)
+    if args.limits:
+        yield 'large case', *large_case(number)
+
+
+def preview(data):
+    if len(data) <= 1000:
+        return data
+    return data[:1000] + f'... ({len(data)} characters, see limits.py)\n'
+
+
+def explain(answer, actual):
+    expected = answer.encode()
+    if actual == expected:
+        return 'output matched, but the program exited abnormally'
+    if max(len(expected), len(actual)) <= 1000:
+        return f'expected: {expected!r}\nactual:   {actual!r}'
+    pos = next((i for i, (a, b) in enumerate(zip(expected, actual)) if a != b),
+               min(len(expected), len(actual)))
+    window = slice(max(0, pos - 32), pos + 64)
+    return (f'first difference at byte {pos + 1}\n'
+            f'expected near mismatch: {expected[window]!r}\n'
+            f'actual near mismatch:   {actual[window]!r}')
 
 
 def check(number, args, build):
@@ -36,17 +59,18 @@ def check(number, args, build):
             result = subprocess.run([exe], input=data.encode(), capture_output=True,
                                     cwd=build, timeout=3)
         except subprocess.TimeoutExpired:
-            print(f'TIMEOUT {label}\ninput:\n{data}')
+            print(f'TIMEOUT {label}\ninput:\n{preview(data)}')
             return False
         actual = result.stdout.replace(b'\r\n', b'\n')
         if result.returncode or actual != answer.encode():
-            print(f'FAIL {label} (exit {result.returncode})\ninput:\n{data}'
-                  f'expected: {answer.encode()!r}\nactual:   {actual[:1000]!r}')
+            print(f'FAIL {label} (exit {result.returncode})\ninput:\n{preview(data)}'
+                  f'{explain(answer, actual)}')
             if result.stderr:
                 print(f'stderr: {result.stderr[:1000]!r}')
             return False
         count += 1
-    print(f'PASS {count - args.random} fixed + {args.random} random')
+    detail = ' + 1 large' if args.limits else ''
+    print(f'PASS {count - args.random - int(args.limits)} fixed + {args.random} random{detail}')
     return True
 
 
@@ -55,6 +79,7 @@ def main():
     parser.add_argument('problem', nargs='?', type=int, choices=sorted(GENERATORS))
     parser.add_argument('--source', type=Path, help='your solution, requires a problem number')
     parser.add_argument('--random', type=int, default=0, help='random trials per problem')
+    parser.add_argument('--limits', action='store_true', help='add one near-limit case per problem')
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--cxx', default='g++', help='path to a C++17 compiler')
     args = parser.parse_args()
